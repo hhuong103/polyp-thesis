@@ -122,6 +122,84 @@ function beforeAfter(original, r) {
 function stat(label, value) {
   const box = el('div', null, 'stat'); box.append(el('span', label), el('strong', value)); return box;
 }
+function resolveSeverity(r) {
+  if (r.severity) return r.severity;
+  const pct = Number(r.foreground_percent || 0);
+  if (r.empty_mask || pct <= 0) {
+    return {
+      level: 'none', binary_level: 'none', label: 'Không phát hiện polyp', binary_label: 'Không phát hiện',
+      badge: 'KHÔNG PHÁT HIỆN', score: 0, area_percent: 0, diameter_percent: 0,
+      border_irregularity: 0, lesion_count: 0, mean_confidence: null,
+      reasons: ['Không có pixel vượt ngưỡng phân đoạn 0,5'],
+      recommendation: 'Chưa ghi nhận vùng nghi ngờ polyp trên khung hình.'
+    };
+  }
+  const score = Math.min(100, Math.round((pct / 28) * 1000) / 10);
+  const binary_level = score >= 50 ? 'severe' : 'mild';
+  const binary_label = binary_level === 'severe' ? 'Nặng' : 'Nhẹ';
+  const level = score < 40 ? 'mild' : score < 65 ? 'moderate' : 'severe';
+  const label = level === 'mild' ? 'Mức độ nhẹ' : level === 'moderate' ? `Mức độ trung bình (${binary_label})` : 'Mức độ nặng';
+  const badge = level === 'mild' ? 'BỆNH NHẸ · NGUY CƠ THẤP' : level === 'moderate' ? 'TRUNG BÌNH · CẦN THEO DÕI' : 'BỆNH NẶNG · NGUY CƠ CAO';
+  return {
+    level, binary_level, label, binary_label, badge, score, area_percent: pct,
+    diameter_percent: null, border_irregularity: null, lesion_count: 1, mean_confidence: null,
+    reasons: [`Diện tích vùng polyp chiếm ${pct}% khung hình`],
+    recommendation: binary_level === 'severe'
+      ? 'Tổn thương diện tích lớn (Đánh giá: Nặng). Khuyến nghị ưu tiên thăm khám và sinh thiết.'
+      : 'Tổn thương kích thước nhỏ (Đánh giá: Nhẹ). Gợi ý theo dõi định kỳ theo chỉ định bác sĩ.'
+  };
+}
+function severityPanel(r) {
+  const sev = resolveSeverity(r);
+  const box = el('section', null, `severity-card severity-${sev.level}`);
+  const header = el('div', null, 'severity-header');
+  const titleWrap = el('div');
+  titleWrap.append(
+    el('span', 'DỰ ĐOÁN MỨC ĐỘ BỆNH (NẶNG / NHẸ)', 'severity-eyebrow'),
+    el('h4', `${sev.binary_label === 'Không phát hiện' ? 'Không phát hiện polyp' : 'Kết luận: Bệnh ' + sev.binary_label} · ${sev.label}`)
+  );
+  header.append(titleWrap, el('span', sev.badge, `severity-badge severity-badge-${sev.level}`));
+  box.append(header);
+
+  const meterWrap = el('div', null, 'severity-meter-wrap');
+  const meterBar = el('div', null, 'severity-meter');
+  const meterFill = el('div', null, `severity-meter-fill severity-fill-${sev.level}`);
+  meterFill.style.width = `${Math.min(100, Math.max(0, sev.score || 0))}%`;
+  meterBar.append(meterFill);
+  meterWrap.append(
+    el('span', `Chỉ số mức độ nghiêm trọng: ${sev.score}/100`),
+    el('span', '0 (Nhẹ) → 50 (Ngưỡng Nặng) → 100 (Rất nặng)', 'severity-scale-hint'),
+    meterBar
+  );
+  box.append(meterWrap);
+
+  const chips = el('div', null, 'severity-chips');
+  chips.append(el('span', `Diện tích: ${sev.area_percent ?? r.foreground_percent ?? 0}%`));
+  if (sev.diameter_percent != null) chips.append(el('span', `Đường kính: ${sev.diameter_percent}%`));
+  if (sev.border_irregularity != null) chips.append(el('span', `Độ gồ ghề viền: ${sev.border_irregularity}`));
+  if (sev.lesion_count != null) chips.append(el('span', `Số ổ tổn thương: ${sev.lesion_count}`));
+  if (sev.mean_confidence != null && sev.level !== 'none') chips.append(el('span', `Độ tự tin: ${(sev.mean_confidence * 100).toFixed(1)}%`));
+  box.append(chips);
+
+  if (Array.isArray(sev.reasons) && sev.reasons.length) {
+    const list = el('ul', null, 'severity-reasons');
+    sev.reasons.forEach(reason => list.append(el('li', reason)));
+    box.append(list);
+  }
+  if (sev.recommendation) {
+    box.append(el('p', sev.recommendation, 'severity-recommendation'));
+  }
+  if (r.ground_truth_severity) {
+    const gt = r.ground_truth_severity;
+    const match = gt.binary_level === sev.binary_level;
+    box.append(el(
+      'p',
+      `Đối chiếu mức độ trên Ground Truth: ${gt.binary_label} (${gt.label} · ${gt.score}/100) — ${match ? 'Khớp phân loại Nặng/Nhẹ' : 'Lệch phân loại Nặng/Nhẹ'}.`,
+      'severity-gt-note'
+    ));
+  }
+  return box;
+}
 function renderResults(target, data) {
   target.replaceChildren();
   target.className = '';
@@ -139,11 +217,13 @@ function renderResults(target, data) {
     const section = el('article', null, 'model-result'), head = el('div', null, 'model-heading');
     head.append(el('span', r.experiment || 'MODEL', 'badge'), el('h3', r.name), el('p', architecture(r), 'model-architecture'));
     const checkpoint = el('p', null, 'checkpoint'); checkpoint.append(document.createTextNode('Checkpoint / '), el('code', r.checkpoint || '—'));
+    const sev = resolveSeverity(r);
     const stats = el('div', null, 'model-stats');
     stats.append(stat('Inference time', `${r.inference_ms} ms`), stat('Số tham số', integer(r.parameter_count)),
-      stat('Diện tích dự đoán', `${integer(r.foreground_pixels)} px · ${r.foreground_percent ?? '—'}%`));
+      stat('Diện tích dự đoán', `${integer(r.foreground_pixels)} px · ${r.foreground_percent ?? '—'}%`),
+      stat('Mức độ dự đoán', `${sev.binary_label} (${sev.score}/100)`));
     if (r.metrics) stats.append(stat('Dice ↑', fmt(r.metrics.dice)), stat('IoU ↑', fmt(r.metrics.iou)));
-    section.append(head, checkpoint, stats);
+    section.append(head, checkpoint, severityPanel(r), stats);
     const grid = el('div', null, 'image-grid prediction-grid');
     grid.append(card('Prediction Mask — ' + r.name, r.mask), card('Overlay — ' + r.name, r.overlay));
     section.append(grid, beforeAfter(data.original, r));
@@ -172,6 +252,9 @@ function metrics(results, alignment = null) {
     ['IoU của ảnh ↑', ...results.map(r => value(r, 'iou'))],
     ['Diện tích dự đoán (pixel)', ...results.map(r => integer(r.foreground_pixels))],
     ['Diện tích dự đoán (%)', ...results.map(r => r.foreground_percent == null ? '—' : r.foreground_percent + '%')],
+    ['Dự đoán mức độ bệnh (Nặng / Nhẹ)', ...results.map(r => { const s = resolveSeverity(r); return `${s.binary_label} · ${s.label}`; })],
+    ['Chỉ số mức độ nghiêm trọng (0–100)', ...results.map(r => `${resolveSeverity(r).score}/100`)],
+    ['Số ổ tổn thương / Độ gồ ghề viền', ...results.map(r => { const s = resolveSeverity(r); return `${s.lesion_count ?? '—'} ổ · viền ${s.border_irregularity ?? '—'}`; })],
     ['Inference time (ms)', ...results.map(r => r.inference_ms)],
     ['Số tham số', ...results.map(r => integer(r.parameter_count))],
     ['Dương tính giả (pixel)', ...results.map(r => integer(r.metrics?.false_positive_pixels))],

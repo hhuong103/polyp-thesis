@@ -1,7 +1,7 @@
 import unittest
 try:
     import numpy as np
-    from src.metrics import scores, restore_mask
+    from src.metrics import assess_severity, scores, restore_mask
 except ImportError:
     np = None
 
@@ -29,3 +29,32 @@ class BinaryMetrics(unittest.TestCase):
         self.assertEqual(value['false_negative_pixels'], 1)
         with self.assertRaises(ValueError):
             scores(np.zeros((2, 3)), np.zeros((1, 3)))
+
+    def test_assess_severity_levels(self):
+        empty = np.zeros((100, 100), dtype=bool)
+        none_sev = assess_severity(empty)
+        self.assertEqual(none_sev['level'], 'none')
+        self.assertEqual(none_sev['binary_level'], 'none')
+        self.assertEqual(none_sev['score'], 0.0)
+        self.assertEqual(none_sev['lesion_count'], 0)
+
+        mild_mask = np.zeros((100, 100), dtype=bool)
+        mild_mask[40:55, 40:55] = True  # 2.25% area, compact square
+        prob = np.full((100, 100), 0.85, dtype=np.float32)
+        mild_sev = assess_severity(mild_mask, prob)
+        self.assertEqual(mild_sev['level'], 'mild')
+        self.assertEqual(mild_sev['binary_level'], 'mild')
+        self.assertEqual(mild_sev['binary_label'], 'Nhẹ')
+        self.assertLess(mild_sev['score'], 40.0)
+        self.assertEqual(mild_sev['lesion_count'], 1)
+        self.assertAlmostEqual(mild_sev['mean_confidence'], 0.85, places=2)
+
+        severe_mask = np.zeros((100, 100), dtype=bool)
+        severe_mask[10:80, 10:75] = True  # 45.5% area
+        severe_mask[82:95, 80:95] = True  # second lesion
+        severe_sev = assess_severity(severe_mask, prob)
+        self.assertEqual(severe_sev['level'], 'severe')
+        self.assertEqual(severe_sev['binary_level'], 'severe')
+        self.assertEqual(severe_sev['binary_label'], 'Nặng')
+        self.assertGreaterEqual(severe_sev['score'], 65.0)
+        self.assertGreaterEqual(severe_sev['lesion_count'], 2)

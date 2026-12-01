@@ -18,7 +18,7 @@ from PIL import Image
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
-from src.metrics import scores, restore_mask
+from src.metrics import assess_severity, scores, restore_mask
 from src.paths import dataset_path as portable_dataset_path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,7 +94,7 @@ def load_network(entry):
         return CACHE[entry["id"]][1]
 
 
-def infer(entry, image):
+def infer(entry, image, return_probability=False):
     start = time.perf_counter()
     with LOCK:
         net = load_network(entry)
@@ -109,16 +109,20 @@ def infer(entry, image):
             probability = torch.sigmoid(net(tensor))[0, 0].cpu().numpy()
         inference_ms = (time.perf_counter() - tick) * 1000
         mask = restore_mask(probability, image.shape[:2], entry.get('threshold', .5))
-    return mask, round(inference_ms, 2), round((time.perf_counter() - start) * 1000, 2)
+    total_ms = round((time.perf_counter() - start) * 1000, 2)
+    if return_probability:
+        return mask, round(inference_ms, 2), total_ms, probability
+    return mask, round(inference_ms, 2), total_ms
 
 
 def result(entry, image, gold=None):
     with LOCK:
-        pred, ms, total = infer(entry, image)
+        pred, ms, total, probability = infer(entry, image, return_probability=True)
         network = load_network(entry)
         parameter_count = sum(parameter.numel() for parameter in network.parameters())
     overlay = image.copy()
     overlay[pred] = (.6 * image[pred] + .4 * np.array([0, 0, 255])).astype(np.uint8)
+    severity = assess_severity(pred, probability)
     item = {"id": entry["id"], "name": entry["name"], "inference_ms": ms, "processing_ms": total,
             "mask": png(pred.astype(np.uint8) * 255), "overlay": png(overlay), "metrics": None,
             "architecture": entry["architecture"], "encoder": entry["encoder"],
@@ -126,9 +130,11 @@ def result(entry, image, gold=None):
             "checkpoint": entry["weights"], "threshold": entry.get('threshold', .5),
             "research_status": entry.get('research_status', 'not_verified'),
             "foreground_pixels": int(pred.sum()), "foreground_percent": round(float(pred.mean()) * 100, 3),
-            "empty_mask": not bool(pred.any())}
+            "empty_mask": not bool(pred.any()),
+            "severity": severity}
     if gold is not None:
         item["metrics"] = scores(pred, gold)
+        item["ground_truth_severity"] = assess_severity(gold)
         errors = np.zeros_like(image)
         errors[pred & gold] = (80, 190, 40)
         errors[pred & ~gold] = (50, 70, 245)
@@ -240,7 +246,8 @@ def predict(file: UploadFile = File(...), model: str = Form("unet"),
     # Preserve the original /predict fields for existing API clients.
     response.update(model=prediction["name"], model_id=prediction["id"],
                     inference_time_ms=prediction["inference_ms"],
-                    mask_base64=prediction["mask"], overlay_base64=prediction["overlay"])
+                    mask_base64=prediction["mask"], overlay_base64=prediction["overlay"],
+                    severity=prediction["severity"])
     return response
 
 

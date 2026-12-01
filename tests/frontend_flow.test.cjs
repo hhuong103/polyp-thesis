@@ -51,7 +51,12 @@ function prediction(model) {
   return {id: model, name: model, mask: 'mask', overlay: 'overlay', inference_ms: 10,
     processing_ms: 12, foreground_pixels: 30, foreground_percent: 3, empty_mask: false,
     parameter_count: 123456, architecture: model === 'final-unet' ? 'unet' : 'unetplusplus',
-    encoder: 'resnet34', checkpoint: model + '.pth', metrics: null};
+    encoder: 'resnet34', checkpoint: model + '.pth', metrics: null,
+    severity: {level: 'mild', binary_level: 'mild', label: 'Mức độ nhẹ', binary_label: 'Nhẹ',
+      badge: 'BỆNH NHẸ · NGUY CƠ THẤP', score: 18.5, area_percent: 3, diameter_percent: 22.4,
+      border_irregularity: 0.19, lesion_count: 1, mean_confidence: 0.91,
+      reasons: ['Diện tích vùng polyp nhỏ (3% khung hình)'],
+      recommendation: 'Tổn thương kích thước nhỏ, hình thái tương đối gọn (Đánh giá: Nhẹ).'}};
 }
 function payload(url, form) {
   const data = {original: 'original', total_ms: 25, results: url.endsWith('/compare') || url.endsWith('/evaluate-image')
@@ -114,6 +119,8 @@ async function run() {
     assert.equal(calls.at(-1).form.get('model_b'), undefined);
     assert.equal(sections(nodes.results).length, 1);
     assert.ok(nodes.results.textContent.includes('Prediction Mask'));
+    assert.ok(nodes.results.textContent.includes('Kết luận: Bệnh Nhẹ'));
+    assert.ok(nodes.metrics.textContent.includes('Dự đoán mức độ bệnh (Nặng / Nhẹ)'));
   }
   change('prediction-mode', 'compare');
   assert.equal(nodes['second-model'].hidden, false);

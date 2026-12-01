@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Phân đoạn ảnh nội soi, so sánh U-Net E3 và U-Net++ E4, đánh giá Dice/IoU với Ground Truth Mask.">
   <title>Polyp Lab — Phân đoạn & đánh giá</title>
-  <link rel="stylesheet" href="/assets/style.css?v=5"><script src="/assets/app.js?v=5" defer></script>
+  <link rel="stylesheet" href="/assets/style.css?v=6"><script src="/assets/app.js?v=6" defer></script>
 </head>
 <body>
 <header><a class="brand" href="/">◈ <b>POLYP<span>LAB</span></b></a><span class="badge">KHÔNG GIAN NGHIÊN CỨU</span><span id="connection" role="status">Đang kết nối…</span></header>
@@ -32,7 +32,7 @@
         <button id="predict-button" class="primary" type="submit" disabled>Phân đoạn polyp ↗</button>
       </form>
       <p id="input-hint" class="note">Có thể thêm mask chuẩn để tính Dice/IoU cho ảnh này.</p>
-      <div class="input-guide"><b>Đối chiếu trên cùng ảnh</b><p>Diện tích được tính bằng pixel và % ảnh gốc. Thời gian suy luận được đo trực tiếp cho từng mô hình.</p></div>
+      <div class="input-guide"><b>Đối chiếu & dự đoán mức độ bệnh</b><p>Hệ thống tự động phân tích diện tích, đường kính tương đối, độ gồ ghề bờ viền và số ổ tổn thương để dự đoán mức độ bệnh <b>Nhẹ</b> hay <b>Nặng</b> cho từng mô hình.</p></div>
     </aside>
     <div class="results-area">
       <div class="section-title"><h2>Kết quả phân đoạn</h2><span id="timing" class="badge">CHƯA CHẠY</span></div>
@@ -57,7 +57,7 @@
     <div class="research-grid">
       <article class="panel"><h3>Hai kiến trúc, cùng encoder</h3><p><b>E3:</b> U-Net + ResNet34<br><b>E4:</b> U-Net++ + ResNet34</p><p>Đầu vào 256 × 256, chuẩn hóa ImageNet. Mask nhị phân theo ngưỡng xác suất 0,5 và được đưa về kích thước ảnh gốc bằng nội suy nearest-neighbor.</p><p>Số tham số đếm trực tiếp từ mô hình đã nạp. Checkpoint dùng cho mỗi kết quả được ghi tại thẻ mô hình.</p></article>
       <article class="panel"><h3>Đọc kết quả đánh giá</h3><p><b>Dice = 2TP / (2TP + FP + FN)</b><br><b>IoU = TP / (TP + FP + FN)</b></p><p>Chỉ tính khi có Ground Truth tương ứng; mask được giữ nguyên hoặc căn chỉnh kích thước theo lựa chọn của bạn. Hai mask cùng rỗng: Dice = IoU = 1. Một mask rỗng, mask còn lại có vùng dương: điểm bằng 0.</p><p>Mask 0/1 dùng ngưỡng 0; mask mức xám dùng ngưỡng 127. Nếu mask cùng ảnh nhưng khác độ phân giải, chọn “Căn chỉnh mask theo ảnh” để đổi kích thước bằng nearest-neighbor. Dice/IoU được ghi rõ là tính với mask đã căn chỉnh.</p></article>
-      <article class="panel"><h3>Diện tích & thời gian</h3><p>Diện tích là số pixel dương và tỷ lệ % trên ảnh gốc; không quy đổi ra mm² khi chưa có thông tin hiệu chuẩn.</p><p>Thời gian suy luận đo forward pass, sigmoid, nhị phân hóa và chuyển kết quả về CPU; đồng bộ CUDA trước khi đo. Thời gian xử lý còn bao gồm tiền xử lý và đưa mask về kích thước gốc. Lần chạy đầu có thể chậm hơn do khởi tạo thiết bị.</p></article>
+      <article class="panel"><h3>Diện tích, hình thái & mức độ bệnh</h3><p>Diện tích là số pixel dương và tỷ lệ % trên ảnh gốc. Hệ thống kết hợp diện tích (55%), đường kính tương đối (20%), độ phức tạp bờ viền 1 − 4πA/P² (15%) và số ổ tổn thương (10%) để tính điểm mức độ nghiêm trọng (0–100) và phân loại <b>Nhẹ</b> / <b>Trung bình</b> / <b>Nặng</b>.</p><p>Thời gian suy luận đo forward pass, sigmoid, nhị phân hóa và chuyển kết quả về CPU. Kết quả phân loại mức độ dùng để hỗ trợ tham khảo hình thái, không thay thế sinh thiết mô bệnh học.</p></article>
       <article class="panel"><h3>Phạm vi sử dụng</h3><p>Vùng đỏ trên overlay là vùng dự đoán, không phải xác nhận chẩn đoán. Mask rỗng không khẳng định ảnh không có polyp.</p><p>Các checkpoint E3/E4 cũ sử dụng split có ảnh gần trùng giữa các tập; augmentation E3 chưa được xác minh. Các điểm số này chưa đủ để kết luận ưu thế kiến trúc. Thí nghiệm mới sử dụng split theo nhóm ảnh gần trùng, cùng augmentation và nhiều seed; độc lập bệnh nhân/video vẫn cần metadata nguồn.</p></article>
     </div>
     <article class="panel"><div class="section-title"><h3>Thí nghiệm mới · cùng pipeline, nhiều seed</h3><button id="refresh-study" type="button">Cập nhật thí nghiệm</button></div><p id="study-status" role="status">Chọn Cập nhật thí nghiệm để xem tiến độ.</p><div id="study-results"></div><p class="note">Kết quả mới được tổng hợp sau khi mọi lượt huấn luyện hoàn tất và khóa checkpoint. Split theo nhóm ảnh gần trùng; độc lập bệnh nhân/video vẫn cần metadata nguồn.</p></article>

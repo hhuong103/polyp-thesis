@@ -56,3 +56,22 @@ class BackendStatusTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as caught:
                 comparison.load_network(comparison.config('unetplusplus'))
         self.assertEqual(caught.exception.status_code, 503)
+
+    def test_result_includes_severity_and_ground_truth_severity(self):
+        from backend import comparison
+        import torch
+        image = np.zeros((100, 100, 3), dtype=np.uint8)
+        pred_mask = np.zeros((100, 100), dtype=bool)
+        pred_mask[20:40, 20:40] = True
+        prob = np.full((256, 256), 0.9, dtype=np.float32)
+        gold = np.zeros((100, 100), dtype=bool)
+        gold[10:80, 10:80] = True
+        dummy_net = torch.nn.Conv2d(3, 1, kernel_size=1)
+        entry = comparison.config('unet')
+        with patch.object(comparison, 'infer', return_value=(pred_mask, 5.0, 6.0, prob)), \
+             patch.object(comparison, 'load_network', return_value=dummy_net):
+            res = comparison.result(entry, image, gold)
+        self.assertIn('severity', res)
+        self.assertEqual(res['severity']['binary_label'], 'Nhẹ')
+        self.assertIn('ground_truth_severity', res)
+        self.assertEqual(res['ground_truth_severity']['binary_label'], 'Nặng')
