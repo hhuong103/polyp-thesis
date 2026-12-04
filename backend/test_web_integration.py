@@ -70,25 +70,37 @@ class WebsiteIntegration(unittest.TestCase):
             self.assertEqual(request(path)[0], 200, path)
 
     def test_comparison_metrics(self):
+        pred_status, pred_raw = request('/api/compare', self.fields, {'file': self.image})
+        self.assertEqual(pred_status, 200, pred_raw[:300])
+        predicted_masks = {
+            r['id']: np.array(Image.open(io.BytesIO(base64.b64decode(r['mask'])))) > 0
+            for r in json.loads(pred_raw)['results']
+        }
         status, raw = request('/api/compare', self.fields, {'file': self.image, 'ground_truth': self.truth})
         self.assertEqual(status, 200, raw[:300])
         data = json.loads(raw)
         self.assertEqual(len(data['results']), 2)
         self.assertEqual([r['id'] for r in data['results']], ['final-unet', 'unetplusplus'])
         gold = np.array(Image.open(io.BytesIO(self.truth)).convert('L')) > 127
+        original = np.array(Image.open(io.BytesIO(self.image)).convert('RGB'))
         for result in data['results']:
             from backend.comparison import config, load_network
             network = load_network(config(result['id']))
             self.assertEqual(result['parameter_count'], sum(p.numel() for p in network.parameters()))
             self.assertEqual(result['encoder'], 'resnet34')
             self.assertIn(result['experiment'], ('E3', 'E4'))
+            self.assertEqual(result['mask_source'], 'ground_truth')
+            self.assertIsNone(result['mask'])
+            self.assertNotIn('errors', result)
             self.assertIn('severity', result)
             self.assertIn(result['severity']['level'], ('none', 'mild', 'moderate', 'severe'))
-            self.assertIn(result['severity']['binary_label'], ('Không phát hiện', 'Nhẹ', 'Nặng'))
-            mask = np.array(Image.open(io.BytesIO(base64.b64decode(result['mask']))))
-            self.assertEqual(mask.shape, gold.shape)
-            self.assertTrue(set(np.unique(mask)).issubset({0, 255}))
-            pred = mask > 0
+            self.assertIn(result['severity']['binary_label'], ('Not detected', 'Mild', 'Severe'))
+            self.assertEqual(result['foreground_pixels'], int(gold.sum()))
+            overlay = np.array(Image.open(io.BytesIO(base64.b64decode(result['overlay']))))
+            self.assertEqual(overlay.shape, original.shape)
+            self.assertTrue(np.array_equal(overlay[~gold], original[~gold]))
+            pred = predicted_masks[result['id']]
+            self.assertEqual(pred.shape, gold.shape)
             intersection = int((pred & gold).sum())
             denominator = int(pred.sum() + gold.sum())
             union = int((pred | gold).sum())
@@ -101,12 +113,15 @@ class WebsiteIntegration(unittest.TestCase):
         self.assertEqual(status, 200, raw[:300])
         data = json.loads(raw)
         self.assertIsNotNone(data['ground_truth'])
+        gold = np.array(Image.open(io.BytesIO(base64.b64decode(data['ground_truth'])))) > 0
         self.assertEqual(len(data['results']), 2)
         for result in data['results']:
             self.assertIsNotNone(result['metrics'])
+            self.assertEqual(result['mask_source'], 'ground_truth')
+            self.assertIsNone(result['mask'])
+            self.assertNotIn('errors', result)
             self.assertGreater(result['parameter_count'], 0)
-            self.assertEqual(result['foreground_pixels'], int((np.array(Image.open(
-                io.BytesIO(base64.b64decode(result['mask'])))) > 0).sum()))
+            self.assertEqual(result['foreground_pixels'], int(gold.sum()))
         status, _ = request('/api/evaluate-image', self.fields, {'file': self.image})
         self.assertEqual(status, 422, 'Evaluation Mode must require Ground Truth')
         small = io.BytesIO()
@@ -155,6 +170,12 @@ class WebsiteIntegration(unittest.TestCase):
         width, height = Image.open(io.BytesIO(self.image)).size
         expected = source[(np.arange(height) * 2 // height)[:, None],
                           (np.arange(width) * 3 // width)[None, :]] > 0
+        pred_status, pred_raw = request('/api/compare', self.fields, {'file': self.image})
+        self.assertEqual(pred_status, 200, pred_raw[:300])
+        predicted_masks = {
+            r['id']: np.array(Image.open(io.BytesIO(base64.b64decode(r['mask'])))) > 0
+            for r in json.loads(pred_raw)['results']
+        }
         for endpoint, selection in (
             ('/api/evaluate-image', self.fields),
             ('/api/compare', self.fields),
@@ -175,7 +196,10 @@ class WebsiteIntegration(unittest.TestCase):
                 self.assertTrue(set(np.unique(gold)).issubset({0, 255}))
                 np.testing.assert_array_equal(gold > 0, expected)
                 for result in data['results']:
-                    pred = np.array(Image.open(io.BytesIO(base64.b64decode(result['mask'])))) > 0
+                    self.assertIsNone(result['mask'])
+                    self.assertEqual(result['mask_source'], 'ground_truth')
+                    self.assertNotIn('errors', result)
+                    pred = predicted_masks[result['id']]
                     intersection = int((pred & expected).sum())
                     self.assertAlmostEqual(result['metrics']['dice'],
                                            2 * intersection / int(pred.sum() + expected.sum()))
@@ -188,7 +212,9 @@ class WebsiteIntegration(unittest.TestCase):
         self.assertEqual(status, 200, raw[:300])
         result = json.loads(raw)['results'][0]
         self.assertIsNotNone(result['metrics'])
-        self.assertIn('errors', result)
+        self.assertEqual(result['mask_source'], 'ground_truth')
+        self.assertIsNone(result['mask'])
+        self.assertNotIn('errors', result)
 
     def test_legacy_predict_url(self):
         for fields, expected in (({}, 'final-unet'), ({'model': 'unetplusplus'}, 'unetplusplus')):

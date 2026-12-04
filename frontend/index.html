@@ -1,71 +1,67 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Phân đoạn ảnh nội soi, so sánh U-Net E3 và U-Net++ E4, đánh giá Dice/IoU với Ground Truth Mask.">
-  <title>Polyp Lab — Phân đoạn & đánh giá</title>
-  <link rel="stylesheet" href="/assets/style.css?v=6"><script src="/assets/app.js?v=6" defer></script>
+  <meta name="description" content="Endoscopy polyp segmentation, U-Net E3 vs U-Net++ E4 comparison, disease severity estimation, and Dice/IoU evaluation against Ground Truth Mask.">
+  <title>Polyp Lab — Segmentation &amp; Evaluation</title>
+  <link rel="stylesheet" href="/assets/style.css?v=10"><script src="/assets/app.js?v=10" defer></script>
 </head>
 <body>
-<header><a class="brand" href="/">◈ <b>POLYP<span>LAB</span></b></a><span class="badge">KHÔNG GIAN NGHIÊN CỨU</span><span id="connection" role="status">Đang kết nối…</span></header>
+<header><a class="brand" href="/">◈ <b>POLYP<span>LAB</span></b></a><span class="badge">RESEARCH WORKSPACE</span><span id="connection" role="status">Connecting…</span></header>
 <main>
-  <div class="intro"><div><p class="eyebrow">PHÂN ĐOẠN ẢNH NỘI SOI / MODEL BENCHMARK</p><h1>Một ảnh. Hai góc nhìn.</h1><p>Quan sát vùng dự đoán, đối chiếu hai mô hình và đo chất lượng phân đoạn với mask chuẩn.</p></div><div class="version">U-NET FAMILY<br><b>256 × 256</b><br>Độ phân giải đầu vào mô hình</div></div>
-  <nav aria-label="Các khu vực">
-    <button id="tab-segment" class="tab active" data-tab="segment" aria-controls="analysis-workspace" aria-pressed="true">01 / Phân đoạn ảnh</button>
-    <button id="tab-compare" class="tab" data-tab="compare" aria-controls="analysis-workspace" aria-pressed="false">02 / So sánh mô hình</button>
-    <button id="tab-evaluation" class="tab" data-tab="evaluation" aria-controls="analysis-workspace reports" aria-pressed="false">03 / Đánh giá kết quả</button>
-    <button id="tab-research" class="tab" data-tab="research" aria-controls="research" aria-pressed="false">04 / Thông tin nghiên cứu</button>
+  <div class="intro"><div><p class="eyebrow">ENDOSCOPY SEGMENTATION / MODEL BENCHMARK</p><h1>One image. Two perspectives.</h1></div><div class="version">U-NET FAMILY<br><b>256 × 256</b><br>Model input resolution</div></div>
+  <nav aria-label="Workspace sections">
+    <button id="tab-segment" class="tab active" data-tab="segment" aria-controls="analysis-workspace" aria-pressed="true">01 / Image Segmentation</button>
+    <button id="tab-compare" class="tab" data-tab="compare" aria-controls="analysis-workspace" aria-pressed="false">02 / Model Comparison</button>
+    <button id="tab-evaluation" class="tab" data-tab="evaluation" aria-controls="analysis-workspace reports" aria-pressed="false">03 / Evaluation Results</button>
+    <button id="tab-research" class="tab" data-tab="research" aria-controls="research" aria-pressed="false">04 / Research Notes</button>
   </nav>
   <section id="analysis-workspace" aria-labelledby="workspace-title">
-    <div class="workspace-intro"><div><p id="mode-label" class="eyebrow">SEGMENTATION MODE</p><h2 id="workspace-title">Phân đoạn ảnh nội soi</h2><p id="mode-description">Chọn một mô hình để xem ảnh gốc, mask dự đoán và overlay.</p></div><span class="badge">E3 / E4 · RESNET34</span></div>
+    <div class="workspace-intro"><div><p id="mode-label" class="eyebrow">SEGMENTATION MODE</p><h2 id="workspace-title">Endoscopy Image Segmentation</h2></div><span class="badge">E3 / E4 · RESNET34</span></div>
     <div class="workspace"><aside class="panel">
-      <h2>Dữ liệu đầu vào</h2>
+      <h2>Input Data</h2>
       <form id="compare-form">
-        <label for="prediction-mode">Chế độ</label>
-        <select id="prediction-mode"><option value="single">Phân đoạn ảnh</option><option value="compare">So sánh hai mô hình</option><option value="evaluation">Evaluation Mode · có Ground Truth</option></select>
-        <label class="upload" for="image-file">01 / Ảnh nội soi <span>JPEG / PNG · tối đa 10 MB</span><input id="image-file" type="file" accept="image/jpeg,image/png" required></label>
-        <details id="truth-input" class="truth-input"><summary id="truth-summary">Thêm Ground Truth Mask (tùy chọn)</summary><label class="upload" for="truth-file">02 / Ground Truth Mask <span>PNG / JPEG · có thể căn chỉnh kích thước · tối đa 10 MB</span><input id="truth-file" type="file" accept="image/png,image/jpeg"></label><button id="clear-truth" type="button">Bỏ Ground Truth Mask</button><p class="note">Vùng trắng là polyp, vùng đen là nền. Ưu tiên PNG để tránh nhiễu nén.</p></details>
+        <label for="prediction-mode">Mode</label>
+        <select id="prediction-mode"><option value="single">Image Segmentation</option><option value="compare">Compare Two Models</option><option value="evaluation">Evaluation Mode · with Ground Truth</option></select>
+        <label class="upload" for="image-file">01 / Endoscopy Image <span>JPEG / PNG · max 10 MB</span><input id="image-file" type="file" accept="image/jpeg,image/png" required></label>
+        <details id="truth-input" class="truth-input"><summary id="truth-summary">Add Ground Truth Mask (optional)</summary><label class="upload" for="truth-file">02 / Ground Truth Mask <span>PNG / JPEG · max 10 MB</span><input id="truth-file" type="file" accept="image/png,image/jpeg"></label><button id="clear-truth" type="button">Remove Ground Truth Mask</button></details>
         <p id="upload-status" class="note" role="status" aria-live="polite"></p>
-        <div id="resize-tools" class="truth-input" hidden><button id="resize-truth" type="button">Căn chỉnh mask theo ảnh</button><button id="reset-resize" type="button" hidden>Giữ kích thước mask gốc</button><p class="note">Dùng khi mask thuộc đúng ảnh và chỉ khác độ phân giải. Nội suy nearest-neighbor giữ mask nhị phân; kết quả ghi rõ việc đổi kích thước.</p></div>
-        <label for="model-a">Mô hình</label><select id="model-a" required></select><p id="note-a" class="note"></p>
-        <div id="second-model" hidden><label for="model-b">So sánh với</label><select id="model-b"></select><p id="note-b" class="note"></p></div>
-        <button id="predict-button" class="primary" type="submit" disabled>Phân đoạn polyp ↗</button>
+        <div id="resize-tools" class="truth-input" hidden><button id="resize-truth" type="button">Align mask to image size</button><button id="reset-resize" type="button" hidden>Keep original mask size</button></div>
+        <label for="model-a">Model</label><select id="model-a" required></select>
+        <div id="second-model" hidden><label for="model-b">Compare with</label><select id="model-b"></select></div>
+        <button id="predict-button" class="primary" type="submit" disabled>Segment Polyp ↗</button>
       </form>
-      <p id="input-hint" class="note">Có thể thêm mask chuẩn để tính Dice/IoU cho ảnh này.</p>
-      <div class="input-guide"><b>Đối chiếu & dự đoán mức độ bệnh</b><p>Hệ thống tự động phân tích diện tích, đường kính tương đối, độ gồ ghề bờ viền và số ổ tổn thương để dự đoán mức độ bệnh <b>Nhẹ</b> hay <b>Nặng</b> cho từng mô hình.</p></div>
     </aside>
     <div class="results-area">
-      <div class="section-title"><h2>Kết quả phân đoạn</h2><span id="timing" class="badge">CHƯA CHẠY</span></div>
-      <p id="message" role="status" aria-live="polite">Chọn ảnh và mô hình, sau đó nhấn Phân đoạn polyp.</p>
-      <p class="overlay-notice"><span class="red-dot" aria-hidden="true"></span>Vùng đỏ trên overlay là vùng mô hình dự đoán, không phải xác nhận chẩn đoán.</p>
-      <div id="results" class="empty"><span>⊞</span><h3>Ảnh gốc. Mask dự đoán. Overlay.</h3><p>Kết quả, thông tin checkpoint và chỉ số của từng mô hình sẽ xuất hiện tại đây.</p></div>
+      <div class="section-title"><h2>Segmentation Results</h2><span id="timing" class="badge">NOT RUN</span></div>
+      <p id="message" role="status" aria-live="polite"></p>
+      <div id="results" class="empty"><span>⊞</span><h3>No results yet</h3></div>
       <div id="metrics"></div>
     </div></div>
   </section>
-  <section id="reports" hidden aria-label="Đánh giá toàn bộ tập kiểm thử">
-    <details class="panel dataset-evaluation"><summary>Đánh giá nâng cao · Toàn bộ tập kiểm thử</summary>
-      <div class="section-title"><div><h2>Đánh giá trên tập kiểm thử</h2><p>Trung bình Dice và IoU theo ảnh ở độ phân giải gốc, ngưỡng dự đoán 0,5.</p></div><button id="evaluate" class="primary">Đánh giá toàn bộ tập test ↗</button></div>
-      <p class="note">Báo cáo này sử dụng test.csv trên máy chủ, độc lập với cặp ảnh/mask bạn tải lên ở trên.</p>
+  <section id="reports" hidden aria-label="Full test set evaluation">
+    <details class="panel dataset-evaluation"><summary>Advanced Evaluation · Full Test Set</summary>
+      <div class="section-title"><div><h2>Test Set Evaluation</h2></div><button id="evaluate" class="primary">Evaluate Full Test Set ↗</button></div>
       <p id="evaluation-status" role="status"></p><progress id="progress" value="0" max="1" hidden></progress><div id="test-results"></div>
-      <div class="section-title"><h2>Phân tích trường hợp dự đoán sai</h2><span class="badge">XẾP THEO DICE THẤP NHẤT</span></div><p>Bảng hiển thị 5 trường hợp Dice thấp nhất của mỗi mô hình. Chọn một ảnh để xem vùng dương tính giả và âm tính giả.</p><div id="failures"></div><div id="case-results"></div>
-      <p id="stale-warning" class="notice" hidden>Báo cáo đã cũ: checkpoint, split hoặc dữ liệu đã thay đổi. Hãy đánh giá lại trước khi đối chiếu các trường hợp sai lệch.</p>
-      <p><a href="/api/evaluation.csv" download>Tải toàn bộ kết quả kiểm thử CSV ↓</a></p>
+      <div class="section-title"><h2>Failure Case Analysis</h2><span class="badge">SORTED BY LOWEST DICE</span></div><div id="failures"></div><div id="case-results"></div>
+      <p id="stale-warning" class="notice" hidden>Report is stale: checkpoints, splits, or dataset files have changed. Re-run evaluation before inspecting failure cases.</p>
+      <p><a href="/api/evaluation.csv" download>Download full test results CSV ↓</a></p>
     </details>
   </section>
   <section id="research" hidden aria-labelledby="research-title">
-    <div class="section-title"><div><p class="eyebrow">RESEARCH NOTES</p><h2 id="research-title">Thông tin nghiên cứu</h2></div><span class="badge">PHÂN ĐOẠN NHỊ PHÂN</span></div>
+    <div class="section-title"><div><p class="eyebrow">RESEARCH NOTES</p><h2 id="research-title">Research Information</h2></div><span class="badge">BINARY SEGMENTATION</span></div>
     <div class="research-grid">
-      <article class="panel"><h3>Hai kiến trúc, cùng encoder</h3><p><b>E3:</b> U-Net + ResNet34<br><b>E4:</b> U-Net++ + ResNet34</p><p>Đầu vào 256 × 256, chuẩn hóa ImageNet. Mask nhị phân theo ngưỡng xác suất 0,5 và được đưa về kích thước ảnh gốc bằng nội suy nearest-neighbor.</p><p>Số tham số đếm trực tiếp từ mô hình đã nạp. Checkpoint dùng cho mỗi kết quả được ghi tại thẻ mô hình.</p></article>
-      <article class="panel"><h3>Đọc kết quả đánh giá</h3><p><b>Dice = 2TP / (2TP + FP + FN)</b><br><b>IoU = TP / (TP + FP + FN)</b></p><p>Chỉ tính khi có Ground Truth tương ứng; mask được giữ nguyên hoặc căn chỉnh kích thước theo lựa chọn của bạn. Hai mask cùng rỗng: Dice = IoU = 1. Một mask rỗng, mask còn lại có vùng dương: điểm bằng 0.</p><p>Mask 0/1 dùng ngưỡng 0; mask mức xám dùng ngưỡng 127. Nếu mask cùng ảnh nhưng khác độ phân giải, chọn “Căn chỉnh mask theo ảnh” để đổi kích thước bằng nearest-neighbor. Dice/IoU được ghi rõ là tính với mask đã căn chỉnh.</p></article>
-      <article class="panel"><h3>Diện tích, hình thái & mức độ bệnh</h3><p>Diện tích là số pixel dương và tỷ lệ % trên ảnh gốc. Hệ thống kết hợp diện tích (55%), đường kính tương đối (20%), độ phức tạp bờ viền 1 − 4πA/P² (15%) và số ổ tổn thương (10%) để tính điểm mức độ nghiêm trọng (0–100) và phân loại <b>Nhẹ</b> / <b>Trung bình</b> / <b>Nặng</b>.</p><p>Thời gian suy luận đo forward pass, sigmoid, nhị phân hóa và chuyển kết quả về CPU. Kết quả phân loại mức độ dùng để hỗ trợ tham khảo hình thái, không thay thế sinh thiết mô bệnh học.</p></article>
-      <article class="panel"><h3>Phạm vi sử dụng</h3><p>Vùng đỏ trên overlay là vùng dự đoán, không phải xác nhận chẩn đoán. Mask rỗng không khẳng định ảnh không có polyp.</p><p>Các checkpoint E3/E4 cũ sử dụng split có ảnh gần trùng giữa các tập; augmentation E3 chưa được xác minh. Các điểm số này chưa đủ để kết luận ưu thế kiến trúc. Thí nghiệm mới sử dụng split theo nhóm ảnh gần trùng, cùng augmentation và nhiều seed; độc lập bệnh nhân/video vẫn cần metadata nguồn.</p></article>
+      <article class="panel"><h3>Two Architectures, Shared Encoder</h3><p><b>E3:</b> U-Net + ResNet34<br><b>E4:</b> U-Net++ + ResNet34</p><p>256 × 256 input with ImageNet normalization. Predictions are binarized at threshold 0.5 and restored to the original image resolution via nearest-neighbor interpolation.</p><p>Parameter counts are computed directly from the loaded network. The checkpoint path used for every result is shown on each model card.</p></article>
+      <article class="panel"><h3>Reading Evaluation Metrics</h3><p><b>Dice = 2TP / (2TP + FP + FN)</b><br><b>IoU = TP / (TP + FP + FN)</b></p><p>Computed only when a Ground Truth mask is provided, either at native size or aligned per your choice. Both masks empty: Dice = IoU = 1. One mask empty and the other positive: score = 0.</p><p>0/1 masks use threshold 0; grayscale masks use threshold 127. If a mask matches the image but differs in resolution, select “Align mask to image size” for nearest-neighbor resizing; aligned metrics are explicitly labeled.</p></article>
+      <article class="panel"><h3>Area, Morphology &amp; Severity</h3><p>Area is reported in foreground pixels and percentage of the original frame. Severity combines area ratio (55%), relative diameter (20%), border irregularity 1 − 4πA/P² (15%), and lesion multiplicity (10%) into a 0–100 score classified as <b>Mild</b> / <b>Moderate</b> / <b>Severe</b>.</p><p>Inference time measures the forward pass, sigmoid, binarization, and transfer to CPU. Severity grading is a morphological reference tool and does not replace histopathology.</p></article>
+      <article class="panel"><h3>Scope &amp; Limitations</h3><p>Red overlay regions are model predictions, not clinical diagnoses. An empty mask does not confirm the absence of polyps.</p><p>Legacy E3/E4 checkpoints were trained on splits containing near-duplicate images across subsets; E3 augmentation provenance is unverified. Those scores alone do not establish architectural superiority. The grouped multi-seed study addresses split leakage, though patient/video independence still requires source metadata.</p></article>
     </div>
-    <article class="panel"><div class="section-title"><h3>Thí nghiệm mới · cùng pipeline, nhiều seed</h3><button id="refresh-study" type="button">Cập nhật thí nghiệm</button></div><p id="study-status" role="status">Chọn Cập nhật thí nghiệm để xem tiến độ.</p><div id="study-results"></div><p class="note">Kết quả mới được tổng hợp sau khi mọi lượt huấn luyện hoàn tất và khóa checkpoint. Split theo nhóm ảnh gần trùng; độc lập bệnh nhân/video vẫn cần metadata nguồn.</p></article>
-    <details class="panel training-panel"><summary id="training-title">Trạng thái huấn luyện U-Net++</summary><div class="section-title"><h2>Tiến độ checkpoint</h2><button id="refresh-models" type="button">Cập nhật ngay</button></div><div id="training-status" role="status" aria-live="polite">Đang đọc trạng thái checkpoint…</div><p class="note">Tự cập nhật mỗi 15 giây. Chỉ số được ghi sau mỗi epoch; trạng thái checkpoint không xác nhận tiến trình huấn luyện còn chạy.</p></details>
-    <div class="section-title"><h2>Lịch sử huấn luyện</h2><button id="refresh-history">Tải lại dữ liệu</button></div><div id="histories" class="history-grid"></div>
+    <article class="panel"><div class="section-title"><h3>Matched Study · Unified Pipeline, Multiple Seeds</h3><button id="refresh-study" type="button">Refresh Study</button></div><p id="study-status" role="status">Click Refresh Study to check progress.</p><div id="study-results"></div><p class="note">Results are aggregated only after all training runs finish and checkpoints are frozen. Split by near-duplicate groups; patient/video independence still requires source metadata.</p></article>
+    <details class="panel training-panel"><summary id="training-title">U-Net++ Training Status</summary><div class="section-title"><h2>Checkpoint Progress</h2><button id="refresh-models" type="button">Refresh Now</button></div><div id="training-status" role="status" aria-live="polite">Reading checkpoint status…</div></details>
+    <div class="section-title"><h2>Training History</h2><button id="refresh-history">Reload Data</button></div><div id="histories" class="history-grid"></div>
   </section>
-  <dialog id="image-dialog" aria-labelledby="zoom-title"><div class="zoom-toolbar"><h2 id="zoom-title">Phóng to ảnh</h2><label for="zoom-level">Độ phóng <input id="zoom-level" type="range" min="100" max="300" value="100" step="25"></label><button id="close-zoom" type="button" aria-label="Đóng ảnh phóng to">Đóng ×</button></div><div class="zoom-viewport"><img id="zoom-image" alt=""></div><p class="note">Kéo thanh để phóng to; cuộn để xem các vùng ảnh. Nhấn Escape để đóng.</p></dialog>
-  <footer><span>POLYP LAB / Công cụ nghiên cứu, không dùng chẩn đoán.</span><a href="/docs" target="_blank" rel="noopener">API documentation ↗</a></footer>
+  <dialog id="image-dialog" aria-labelledby="zoom-title"><div class="zoom-toolbar"><h2 id="zoom-title">Zoom Image</h2><label for="zoom-level">Zoom <input id="zoom-level" type="range" min="100" max="300" value="100" step="25"></label><button id="close-zoom" type="button" aria-label="Close zoomed image">Close ×</button></div><div class="zoom-viewport"><img id="zoom-image" alt=""></div></dialog>
+  <footer><span>POLYP LAB / Research tool only, not for clinical diagnosis.</span><a href="/docs" target="_blank" rel="noopener">API documentation ↗</a></footer>
 </main>
 </body>
 </html>

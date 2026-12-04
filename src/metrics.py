@@ -34,19 +34,25 @@ def assess_severity(pred, probability=None):
         return {
             'level': 'none',
             'binary_level': 'none',
-            'label': 'Không phát hiện polyp',
-            'binary_label': 'Không phát hiện',
-            'badge': 'KHÔNG PHÁT HIỆN',
+            'label': 'No polyp detected',
+            'binary_label': 'Not detected',
+            'badge': 'NOT DETECTED',
             'score': 0.0,
             'area_percent': 0.0,
             'diameter_percent': 0.0,
             'border_irregularity': 0.0,
             'lesion_count': 0,
             'mean_confidence': 0.0 if probability is not None else None,
-            'reasons': ['Không có pixel vượt ngưỡng phân đoạn 0,5'],
+            'reasons': [
+                'No pixels exceeded the 0.5 segmentation threshold'
+                if probability is not None
+                else 'No foreground polyp pixels present in the Ground Truth mask'
+            ],
             'recommendation': (
-                'Chưa ghi nhận vùng nghi ngờ polyp trên khung hình. '
-                'Nếu có nghi ngờ lâm sàng, nên kiểm tra lại góc chụp hoặc đối chiếu Ground Truth.'
+                'No suspected polyp region was detected in this frame. '
+                'If clinically suspected, review alternative views or compare against a Ground Truth mask.'
+                if probability is not None
+                else 'No polyp region is marked in the uploaded Ground Truth mask.'
             ),
         }
 
@@ -89,52 +95,52 @@ def assess_severity(pred, probability=None):
     )
 
     binary_level = 'severe' if score >= 50.0 else 'mild'
-    binary_label = 'Nặng' if binary_level == 'severe' else 'Nhẹ'
+    binary_label = 'Severe' if binary_level == 'severe' else 'Mild'
 
     if score < 40.0:
         level = 'mild'
-        label = 'Mức độ nhẹ'
-        badge = 'BỆNH NHẸ · NGUY CƠ THẤP'
+        label = 'Mild severity'
+        badge = 'MILD · LOW RISK'
         recommendation = (
-            'Tổn thương kích thước nhỏ, hình thái tương đối gọn (Đánh giá: Nhẹ). '
-            'Gợi ý theo dõi định kỳ hoặc cắt polyp nhỏ qua nội soi theo chỉ định bác sĩ.'
+            'Small lesion with relatively compact morphology (Assessment: Mild). '
+            'Routine surveillance or endoscopic polypectomy may be considered per clinical guidance.'
         )
     elif score < 65.0:
         level = 'moderate'
-        label = f'Mức độ trung bình ({binary_label})'
-        badge = 'TRUNG BÌNH · CẦN THEO DÕI'
+        label = f'Moderate severity ({binary_label})'
+        badge = 'MODERATE · FOLLOW-UP'
         recommendation = (
-            'Tổn thương có kích thước vừa hoặc bờ viền bắt đầu phức tạp. '
-            'Khuyến nghị thăm khám chuyên khoa tiêu hóa và cân nhắc sinh thiết mô bệnh học.'
+            'Moderate lesion size or increasing border complexity. '
+            'Gastroenterology specialist review and histopathological biopsy are recommended.'
         )
     else:
         level = 'severe'
-        label = 'Mức độ nặng'
-        badge = 'BỆNH NẶNG · NGUY CƠ CAO'
+        label = 'Severe condition'
+        badge = 'SEVERE · HIGH RISK'
         recommendation = (
-            'Tổn thương chiếm diện tích lớn trên khung hình, đa ổ hoặc bờ viền gồ ghề (Đánh giá: Nặng). '
-            'Khuyến nghị ưu tiên can thiệp nội soi và sinh thiết giải phẫu bệnh sớm.'
+            'Large lesion occupying a substantial area of the frame, multifocal involvement, or highly irregular borders (Assessment: Severe). '
+            'Prompt endoscopic intervention and histopathological biopsy are strongly recommended.'
         )
 
     reasons = []
     if area_percent < 8.0:
-        reasons.append(f'Diện tích vùng polyp nhỏ ({area_percent}% khung hình)')
+        reasons.append(f'Small polyp area ({area_percent}% of frame)')
     elif area_percent < 20.0:
-        reasons.append(f'Diện tích vùng polyp trung bình ({area_percent}% khung hình)')
+        reasons.append(f'Moderate polyp area ({area_percent}% of frame)')
     else:
-        reasons.append(f'Diện tích vùng polyp lớn ({area_percent}% khung hình)')
+        reasons.append(f'Large polyp area ({area_percent}% of frame)')
 
-    reasons.append(f'Đường kính tương đối đạt {diameter_percent}% khung hình')
+    reasons.append(f'Relative lesion diameter is {diameter_percent}% of frame diagonal')
 
     if border_irregularity < 0.28:
-        reasons.append(f'Bờ viền tương đối tròn đều (độ bất thường {border_irregularity})')
+        reasons.append(f'Relatively smooth/regular contour (irregularity {border_irregularity})')
     else:
-        reasons.append(f'Bờ viền gồ ghề / phức tạp (độ bất thường {border_irregularity})')
+        reasons.append(f'Irregular/complex border contour (irregularity {border_irregularity})')
 
     if lesion_count > 1:
-        reasons.append(f'Phát hiện đa ổ ({lesion_count} vùng tổn thương tách biệt)')
+        reasons.append(f'Multifocal lesions detected ({lesion_count} distinct regions)')
     else:
-        reasons.append('Tổn thương đơn ổ (1 vùng tập trung)')
+        reasons.append('Single focal lesion (1 concentrated region)')
 
     return {
         'level': level,

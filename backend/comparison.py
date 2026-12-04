@@ -53,12 +53,12 @@ def decode_upload(upload, mask=False):
     try:
         raw = upload.file.read(10 * 1024 * 1024 + 1)
         if len(raw) > 10 * 1024 * 1024:
-            raise HTTPException(413, "Mỗi file tối đa 10 MB")
+            raise HTTPException(413, "Maximum file size is 10 MB per file")
         with Image.open(io.BytesIO(raw)) as image:
             if image.format not in ("JPEG", "PNG"):
-                raise HTTPException(400, "Chỉ hỗ trợ JPEG và PNG")
+                raise HTTPException(400, "Only JPEG and PNG formats are supported")
             if image.width * image.height > 16_000_000:
-                raise HTTPException(413, "Ảnh tối đa 16 triệu pixel")
+                raise HTTPException(413, "Maximum image size is 16 megapixels")
             if mask:
                 arr = np.array(image.convert("L"))
                 # JPEG masks have compression fringes; use the dataset threshold.
@@ -67,7 +67,7 @@ def decode_upload(upload, mask=False):
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(400, "File ảnh rỗng, hỏng hoặc không hợp lệ") from exc
+        raise HTTPException(400, "Empty, corrupted, or invalid image file") from exc
     finally:
         upload.file.close()
 
@@ -78,7 +78,7 @@ def load_network(entry):
         path = ROOT / entry["weights"]
         if not path.is_file():
             CACHE.pop(entry["id"], None)
-            raise HTTPException(503, "Chưa có checkpoint: " + entry["name"])
+            raise HTTPException(503, "Checkpoint not found: " + entry["name"])
         stamp = (path.stat().st_mtime_ns, path.stat().st_size)
         cached = CACHE.get(entry["id"])
         if cached is None or cached[0] != stamp:
@@ -90,7 +90,7 @@ def load_network(entry):
             except Exception as exc:
                 CACHE.pop(entry["id"], None)
                 logger.exception("Cannot load checkpoint for %s", entry["id"])
-                raise HTTPException(503, "Không nạp được checkpoint của " + entry["name"]) from exc
+                raise HTTPException(503, "Failed to load checkpoint for " + entry["name"]) from exc
         return CACHE[entry["id"]][1]
 
 
@@ -120,26 +120,25 @@ def result(entry, image, gold=None):
         pred, ms, total, probability = infer(entry, image, return_probability=True)
         network = load_network(entry)
         parameter_count = sum(parameter.numel() for parameter in network.parameters())
+    using_ground_truth = gold is not None
+    active_mask = gold if using_ground_truth else pred
     overlay = image.copy()
-    overlay[pred] = (.6 * image[pred] + .4 * np.array([0, 0, 255])).astype(np.uint8)
-    severity = assess_severity(pred, probability)
+    overlay[active_mask] = (.6 * image[active_mask] + .4 * np.array([0, 0, 255])).astype(np.uint8)
+    severity = assess_severity(gold) if using_ground_truth else assess_severity(pred, probability)
     item = {"id": entry["id"], "name": entry["name"], "inference_ms": ms, "processing_ms": total,
-            "mask": png(pred.astype(np.uint8) * 255), "overlay": png(overlay), "metrics": None,
+            "mask": None if using_ground_truth else png(pred.astype(np.uint8) * 255),
+            "mask_source": "ground_truth" if using_ground_truth else "prediction",
+            "overlay": png(overlay), "metrics": None,
             "architecture": entry["architecture"], "encoder": entry["encoder"],
             "experiment": entry.get("experiment"), "parameter_count": parameter_count,
             "checkpoint": entry["weights"], "threshold": entry.get('threshold', .5),
             "research_status": entry.get('research_status', 'not_verified'),
-            "foreground_pixels": int(pred.sum()), "foreground_percent": round(float(pred.mean()) * 100, 3),
-            "empty_mask": not bool(pred.any()),
+            "foreground_pixels": int(active_mask.sum()),
+            "foreground_percent": round(float(active_mask.mean()) * 100, 3),
+            "empty_mask": not bool(active_mask.any()),
             "severity": severity}
-    if gold is not None:
+    if using_ground_truth:
         item["metrics"] = scores(pred, gold)
-        item["ground_truth_severity"] = assess_severity(gold)
-        errors = np.zeros_like(image)
-        errors[pred & gold] = (80, 190, 40)
-        errors[pred & ~gold] = (50, 70, 245)
-        errors[~pred & gold] = (245, 160, 50)
-        item["errors"] = png(errors)
     return item
 
 
@@ -179,7 +178,7 @@ def model_status(entry):
                     if available and saved and terminal:
                         progress["state"] = "complete"
             except (OSError, ValueError, KeyError):
-                progress["error"] = "Chưa đọc được lịch sử huấn luyện hợp lệ"
+                progress["error"] = "Unable to read valid training history"
         if available and progress["state"] != "complete":
             progress["state"] = "checkpoint_available"
         lifecycle = path.parent / "lifecycle.json"
@@ -189,7 +188,7 @@ def model_status(entry):
                 progress["phase"] = worker.get("phase")
                 progress["updated_at"] = worker.get("updated_at")
                 if worker.get("phase") == "error":
-                    progress["error"] = worker.get("error", "Quy trình huấn luyện gặp lỗi")
+                    progress["error"] = worker.get("error", "Training workflow encountered an error")
                     progress["state"] = "checkpoint_available" if available else "awaiting_checkpoint"
             except (OSError, ValueError):
                 pass
@@ -206,10 +205,10 @@ def segment_upload(file, model_ids, ground_truth=None, resize_ground_truth=False
     try:
         entries = [config(model_id) for model_id in model_ids]
         if len({e["id"] for e in entries}) != len(entries):
-            raise HTTPException(400, "Hãy chọn hai mô hình khác nhau")
+            raise HTTPException(400, "Please select two different models")
         for entry in entries:
             if not (ROOT / entry["weights"]).is_file():
-                raise HTTPException(503, "Chưa có checkpoint: " + entry["name"])
+                raise HTTPException(503, "Checkpoint not found: " + entry["name"])
         image = decode_upload(file)
         gold = decode_upload(ground_truth, mask=True) if ground_truth else None
         alignment = None
@@ -221,9 +220,9 @@ def segment_upload(file, model_ids, ground_truth=None, resize_ground_truth=False
             if mismatch:
                 if not resize_ground_truth:
                     raise HTTPException(400,
-                        f"Ground Truth ({gold.shape[1]} × {gold.shape[0]} px) khác kích thước ảnh nội soi "
-                        f"({image.shape[1]} × {image.shape[0]} px). Nhấn “Căn chỉnh mask theo ảnh” nếu mask "
-                        "thuộc đúng ảnh và chỉ khác độ phân giải, hoặc chọn lại mask tương ứng.")
+                        f"Ground Truth ({gold.shape[1]} × {gold.shape[0]} px) does not match endoscopy image size "
+                        f"({image.shape[1]} × {image.shape[0]} px). Click “Align mask to image size” if the mask "
+                        "belongs to this image and only differs in resolution, or choose the matching mask.")
                 gold = cv2.resize(gold.astype(np.uint8), (image.shape[1], image.shape[0]),
                                   interpolation=cv2.INTER_NEAREST).astype(bool)
         output = [result(entry, image, gold) for entry in entries]
@@ -282,7 +281,7 @@ def history():
                             raise ValueError("Non-finite history")
                         rows.append(values)
             except (ValueError, KeyError):
-                error = "CSV không đúng định dạng epoch, train_loss, val_loss, val_dice, val_iou"
+                error = "CSV does not match required columns: epoch, train_loss, val_loss, val_dice, val_iou"
                 rows = []
         output.append({"id": entry["id"], "name": entry["name"], "path": entry["history"], "rows": rows, "error": error})
     return output
@@ -292,7 +291,7 @@ def split_rows():
     with (ROOT / "data/splits/test.csv").open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     if not rows:
-        raise ValueError("Tập test rỗng")
+        raise ValueError("Test split is empty")
     return rows
 
 
@@ -304,7 +303,7 @@ def pair(row):
     image = cv2.imread(str(dataset_path(row["image"])))
     mask = cv2.imread(str(dataset_path(row["mask"])), 0)
     if image is None or mask is None or image.shape[:2] != mask.shape:
-        raise ValueError("Ảnh/mask test thiếu hoặc khác kích thước")
+        raise ValueError("Test image/mask missing or mismatched in size")
     return image, mask > 127
 
 
@@ -334,7 +333,7 @@ def evaluate():
     try:
         entries = evaluation_entries()
         if not entries:
-            raise ValueError("Chưa có checkpoint sẵn sàng đánh giá")
+            raise ValueError("No checkpoints are ready for evaluation")
         rows = split_rows()
         provenance = fingerprint(entries)
         stamps = source_stamps(entries)
@@ -355,10 +354,10 @@ def evaluate():
                            "inference_ms": float(np.mean([s["inference_ms"] for s in samples])),
                            "samples": sorted(samples, key=lambda s: s["dice"])})
         if provenance != fingerprint(entries) or stamps != source_stamps(entries):
-            raise ValueError("Checkpoint hoặc split đã thay đổi trong lúc chạy; hãy chạy lại")
+            raise ValueError("Checkpoints or splits changed during evaluation; please re-run")
         report = {"created_at": datetime.now(timezone.utc).isoformat(), "fingerprints": provenance, "source_stamps": stamps, "models": output,
                   "method": "Macro mean per image; original resolution; per-model declared threshold (default 0.5); empty/empty = 1; legacy test.csv.",
-                  "research_warning": "Split cũ có ảnh gần trùng giữa train/validation/test. Không dùng báo cáo này để kết luận ưu thế kiến trúc.",
+                  "research_warning": "Legacy split contains near-duplicate images across train/validation/test. Do not use this report to conclude architectural superiority.",
                   "research_status": "legacy_split_has_near_duplicates"}
         REPORT.parent.mkdir(parents=True, exist_ok=True)
         tmp = REPORT.with_suffix(".tmp")
@@ -375,7 +374,7 @@ def evaluate():
 def start_evaluation():
     with JOB_LOCK:
         if JOB["status"] == "running":
-            raise HTTPException(409, "Đang đánh giá, vui lòng đợi")
+            raise HTTPException(409, "Evaluation is already running, please wait")
         JOB.update(status="running", completed=0, total=0, error=None)
         threading.Thread(target=evaluate, daemon=True).start()
         return dict(JOB)
@@ -387,7 +386,7 @@ def evaluation():
         job = dict(JOB)
     report = json.loads(REPORT.read_text(encoding="utf-8")) if REPORT.is_file() else None
     if report:
-        report['research_warning'] = 'Split cũ có ảnh gần trùng qua các tập. Báo cáo này chưa chứng minh ưu thế kiến trúc.'
+        report['research_warning'] = 'Legacy split contains near-duplicate images across subsets. This report does not establish architectural superiority.'
         try:
             report["stale"] = report.get("source_stamps") != source_stamps()
         except (OSError, ValueError):
@@ -414,7 +413,7 @@ def case(model_id: str, index: int):
     entry = config(model_id)
     rows = split_rows()
     if not 0 <= index < len(rows):
-        raise HTTPException(404, "Không có ảnh test này")
+        raise HTTPException(404, "Test image not found")
     image, gold = pair(rows[index])
     return {"original": png(image), "ground_truth": png(gold.astype(np.uint8)*255),
             "results": [result(entry, image, gold)], "total_ms": None}
@@ -423,7 +422,7 @@ def case(model_id: str, index: int):
 @router.get("/evaluation.csv")
 def export_evaluation():
     if not REPORT.is_file():
-        raise HTTPException(404, "Chưa có báo cáo kiểm thử")
+        raise HTTPException(404, "No evaluation report available yet")
     report = json.loads(REPORT.read_text(encoding="utf-8"))
     stream = io.StringIO(newline="")
     writer = csv.writer(stream)

@@ -48,15 +48,15 @@ const models = [
   {id: 'smoke-unet', name: 'Smoke', available: true, evaluation_enabled: false},
 ];
 function prediction(model) {
-  return {id: model, name: model, mask: 'mask', overlay: 'overlay', inference_ms: 10,
+  return {id: model, name: model, mask: 'mask', mask_source: 'prediction', overlay: 'overlay', inference_ms: 10,
     processing_ms: 12, foreground_pixels: 30, foreground_percent: 3, empty_mask: false,
     parameter_count: 123456, architecture: model === 'final-unet' ? 'unet' : 'unetplusplus',
     encoder: 'resnet34', checkpoint: model + '.pth', metrics: null,
-    severity: {level: 'mild', binary_level: 'mild', label: 'Mức độ nhẹ', binary_label: 'Nhẹ',
-      badge: 'BỆNH NHẸ · NGUY CƠ THẤP', score: 18.5, area_percent: 3, diameter_percent: 22.4,
+    severity: {level: 'mild', binary_level: 'mild', label: 'Mild severity', binary_label: 'Mild',
+      badge: 'MILD · LOW RISK', score: 18.5, area_percent: 3, diameter_percent: 22.4,
       border_irregularity: 0.19, lesion_count: 1, mean_confidence: 0.91,
-      reasons: ['Diện tích vùng polyp nhỏ (3% khung hình)'],
-      recommendation: 'Tổn thương kích thước nhỏ, hình thái tương đối gọn (Đánh giá: Nhẹ).'}};
+      reasons: ['Small polyp area (3% of frame)'],
+      recommendation: 'Small lesion with relatively compact morphology (Assessment: Mild).'}};
 }
 function payload(url, form) {
   const data = {original: 'original', total_ms: 25, results: url.endsWith('/compare') || url.endsWith('/evaluate-image')
@@ -64,7 +64,11 @@ function payload(url, form) {
     : [prediction(form.get('model'))]};
   if (form.get('ground_truth')) {
     data.ground_truth = 'truth';
-    data.results.forEach(r => { r.metrics = {dice: 0.8, iou: 2/3, false_positive_pixels: 3, false_negative_pixels: 2}; });
+    data.results.forEach(r => {
+      r.mask = null;
+      r.mask_source = 'ground_truth';
+      r.metrics = {dice: 0.8, iou: 2/3, false_positive_pixels: 3, false_negative_pixels: 2};
+    });
     if (form.get('resize_ground_truth') === 'true') {
       const truth = form.get('ground_truth'), image = form.get('file');
       data.ground_truth_alignment = {resized: true, method: 'nearest',
@@ -119,8 +123,8 @@ async function run() {
     assert.equal(calls.at(-1).form.get('model_b'), undefined);
     assert.equal(sections(nodes.results).length, 1);
     assert.ok(nodes.results.textContent.includes('Prediction Mask'));
-    assert.ok(nodes.results.textContent.includes('Kết luận: Bệnh Nhẹ'));
-    assert.ok(nodes.metrics.textContent.includes('Dự đoán mức độ bệnh (Nặng / Nhẹ)'));
+    assert.ok(nodes.results.textContent.includes('Assessment: Mild'));
+    assert.ok(nodes.metrics.textContent.includes('Disease severity (Mild / Severe)'));
   }
   change('prediction-mode', 'compare');
   assert.equal(nodes['second-model'].hidden, false);
@@ -128,9 +132,9 @@ async function run() {
   await submit();
   assert.equal(calls.at(-1).url, '/api/compare');
   assert.equal(sections(nodes.results).length, 2);
-  assert.ok(nodes.metrics.textContent.includes('Cần Ground Truth'));
-  assert.ok(nodes.metrics.textContent.includes('Số tham số'));
-  assert.ok(nodes.metrics.textContent.includes('123.456'));
+  assert.ok(nodes.metrics.textContent.includes('Requires Ground Truth'));
+  assert.ok(nodes.metrics.textContent.includes('Parameters'));
+  assert.ok(nodes.metrics.textContent.includes('123,456'));
 
   // Evaluation is a separate workflow and never silently runs without a mask.
   change('prediction-mode', 'evaluation');
@@ -151,6 +155,13 @@ async function run() {
   assert.equal(sections(nodes.results).length, 2);
   assert.ok(nodes.metrics.textContent.includes('0.8000'));
   assert.ok(nodes.results.textContent.includes('Ground Truth'));
+  assert.ok(nodes.results.textContent.includes('Mask Overlay'));
+  assert.ok(nodes.results.textContent.includes('FROM GROUND TRUTH MASK'));
+  assert.ok(!nodes.results.textContent.includes('Prediction Mask'), 'Prediction Mask must be hidden when Ground Truth is attached');
+  assert.ok(!nodes.metrics.textContent.includes('Prediction Mask'), 'Prediction Mask row must be omitted when Ground Truth is attached');
+  assert.ok(!nodes.results.textContent.includes('View error map'), 'Error map must never be rendered');
+  assert.ok(!nodes.results.textContent.includes('Error Map'), 'Error map must never be rendered');
+  assert.ok(nodes.metrics.textContent.includes('Ground Truth Mask · toggle · Before/After'));
 
   // Exercise image controls, including independent overlays for each model.
   const stages = descendants(nodes.results).filter(n => n.className === 'before-after-stage');
@@ -184,9 +195,9 @@ async function run() {
   await submit();
   assert.equal(calls.at(-1).url, '/api/evaluate-image');
   assert.equal(calls.at(-1).form.get('resize_ground_truth'), 'true');
-  assert.ok(nodes.message.textContent.includes('Đã căn chỉnh Ground Truth'));
+  assert.ok(nodes.message.textContent.includes('Ground Truth aligned'));
   assert.ok(nodes.results.textContent.includes('nearest-neighbor'));
-  assert.ok(nodes.metrics.textContent.includes('Đã căn chỉnh kích thước'));
+  assert.ok(nodes.metrics.textContent.includes('Resized · nearest-neighbor'));
   nodes['reset-resize'].onclick();
   const beforeReset = calls.length;
   await submit();
@@ -208,7 +219,7 @@ async function run() {
   const beforeInvalid = calls.length;
   await submit();
   assert.equal(calls.length, beforeInvalid);
-  assert.ok(nodes.message.textContent.includes('không hợp lệ'));
+  assert.ok(nodes.message.textContent.includes('invalid'));
   nodes['image-file'].files = [{name: 'test.jpg', size: 100}];
   change('image-file');
   change('prediction-mode', 'compare');
@@ -239,7 +250,7 @@ async function run() {
   change('truth-file');
   failNext = {status: 404, detail: 'Not Found'};
   await submit();
-  assert.ok(nodes.message.textContent.includes('khởi động lại backend'));
+  assert.ok(nodes.message.textContent.includes('restart the backend'));
   change('prediction-mode', 'single');
 
   failNext = true;

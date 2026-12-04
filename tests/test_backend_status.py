@@ -57,10 +57,37 @@ class BackendStatusTests(unittest.TestCase):
                 comparison.load_network(comparison.config('unetplusplus'))
         self.assertEqual(caught.exception.status_code, 503)
 
-    def test_result_includes_severity_and_ground_truth_severity(self):
+    def test_result_uses_prediction_only_when_no_ground_truth(self):
+        import base64
+        import cv2
         from backend import comparison
         import torch
-        image = np.zeros((100, 100, 3), dtype=np.uint8)
+        image = np.full((100, 100, 3), 100, dtype=np.uint8)
+        pred_mask = np.zeros((100, 100), dtype=bool)
+        pred_mask[20:40, 20:40] = True
+        prob = np.full((256, 256), 0.9, dtype=np.float32)
+        dummy_net = torch.nn.Conv2d(3, 1, kernel_size=1)
+        entry = comparison.config('unet')
+        with patch.object(comparison, 'infer', return_value=(pred_mask, 5.0, 6.0, prob)), \
+             patch.object(comparison, 'load_network', return_value=dummy_net):
+            res = comparison.result(entry, image, gold=None)
+        self.assertEqual(res['mask_source'], 'prediction')
+        self.assertIsNotNone(res['mask'])
+        self.assertIsNone(res['metrics'])
+        self.assertNotIn('errors', res)
+        self.assertEqual(res['foreground_pixels'], int(pred_mask.sum()))
+        self.assertEqual(res['severity']['binary_label'], 'Mild')
+        overlay = cv2.imdecode(np.frombuffer(base64.b64decode(res['overlay']), np.uint8), cv2.IMREAD_COLOR)
+        np.testing.assert_array_equal(overlay[~pred_mask], image[~pred_mask])
+        self.assertTrue(np.all(overlay[pred_mask][:, 2] > image[pred_mask][:, 2]))
+
+    def test_result_follows_ground_truth_and_omits_error_map(self):
+        import base64
+        import cv2
+        from backend import comparison
+        from src.metrics import scores
+        import torch
+        image = np.full((100, 100, 3), 100, dtype=np.uint8)
         pred_mask = np.zeros((100, 100), dtype=bool)
         pred_mask[20:40, 20:40] = True
         prob = np.full((256, 256), 0.9, dtype=np.float32)
@@ -71,7 +98,13 @@ class BackendStatusTests(unittest.TestCase):
         with patch.object(comparison, 'infer', return_value=(pred_mask, 5.0, 6.0, prob)), \
              patch.object(comparison, 'load_network', return_value=dummy_net):
             res = comparison.result(entry, image, gold)
-        self.assertIn('severity', res)
-        self.assertEqual(res['severity']['binary_label'], 'Nhẹ')
-        self.assertIn('ground_truth_severity', res)
-        self.assertEqual(res['ground_truth_severity']['binary_label'], 'Nặng')
+        self.assertEqual(res['mask_source'], 'ground_truth')
+        self.assertIsNone(res['mask'])
+        self.assertNotIn('errors', res)
+        self.assertNotIn('ground_truth_severity', res)
+        self.assertEqual(res['foreground_pixels'], int(gold.sum()))
+        self.assertEqual(res['severity']['binary_label'], 'Severe')
+        self.assertEqual(res['metrics'], scores(pred_mask, gold))
+        overlay = cv2.imdecode(np.frombuffer(base64.b64decode(res['overlay']), np.uint8), cv2.IMREAD_COLOR)
+        np.testing.assert_array_equal(overlay[~gold], image[~gold])
+        self.assertTrue(np.all(overlay[gold][:, 2] > image[gold][:, 2]))
